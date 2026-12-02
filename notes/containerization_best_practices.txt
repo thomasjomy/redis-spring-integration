@@ -1,0 +1,99 @@
+The Pillars of Efficient Spring Boot Dockerization
+
+Small Image Size: Smaller images mean faster downloads, less storage consumption, reduced attack surface, and quicker deployments
+Fast Build Times: Agile development cycles demand rapid image creation, allowing for quicker feedback and iteration
+Enhanced Security: Minimizing vulnerabilities within the container, reducing the risk of exploits
+
+Implement Health Checks: Robustness for Orchestration
+You need to ensure the application inside the container is truly healthy and ready to receive traffi
+Spring Boot Actuator’s health endpoints are perfect for this.
+
+Choose the Right Base Image: Lean, Secure, and Up-to-Date
+---------------------------------------------------------
+Benefit: Smaller image footprint means fewer transitive dependencies, reducing potential security vulnerabilities and download times.
+Using a JRE instead of a JDK significantly cuts the size as a JDK is only needed for compilation.
+
+Recommended Choices:
+eclipse-temurin:21-jre-jammy:
+A popular, well-maintained OpenJDK distribution based on Ubuntu Jammy. Provides a good balance of features, compatibility, and size.
+
+gcr.io/distroless/java21-debian12:
+For maximum security and minimalism.
+These images contain only your application and its runtime dependencies, lacking shells, package managers, or other utilities,
+drastically reducing the attack surface. This is ideal for production.
+
+bellsoft/liberica-runtime-container:jre-21-slim-musl:
+Another excellent choice, especially for memory optimization, often based on Alpine or other minimal Linux distributions.
+
+
+Leverage Google Jib or Cloud Native Buildpacks: Build Smart, Not Hard
+---------------------------------------------------------------------
+
+Run as a Non-Root User: Enhance Container Security
+---------------------------------------------------
+Running your application as the root user inside a container is a significant security risk.
+If a container is compromised, a malicious actor operating as root inside the container could potentially gain control of the host system.
+
+Benefit: Limits the potential damage in case of a container breakout or vulnerability exploitation. It adheres to the principle of least privilege.
+
+# Create a non-root user and group
+RUN groupadd --system springboot && useradd --system --gid springboot springboot
+# Switch to the non-root user
+USER springboot
+
+Optimize Layer Caching: Accelerate Your Builds
+----------------------------------------------
+Docker builds are layer-based. Each instruction in your Dockerfile creates a new layer. Docker caches these layers.
+To maximize cache hits and speed up rebuilds, place instructions that change less frequently higher up in your Dockerfile.
+Benefit: Significantly reduces build times, especially for subsequent builds where only application code changes, not dependencies.
+
+Externalize Configuration: Flexible Deployments
+-----------------------------------------------
+Docker image should be environment agnostic. Rebuilding image to change a db url is waste of cicd resources
+Spring Boot makes this easy with profiles and environment variables.
+
+# In Dockerfile (for default production profile in image, can be overridden)
+ENV SPRING_PROFILES_ACTIVE=prod
+ENV SERVER_PORT=8080 # Can be overridden at runtime
+# In your Docker run command:
+docker run -p 8080:8080 \
+  -e SPRING_PROFILES_ACTIVE=dev \
+  -e SPRING_DATASOURCE_URL=jdbc:mysql://localhost:3306/devdb \
+  your-docker-registry/your-app-name:1.0.0
+
+
+JVM Tuning for Container Environments: Optimize Performance
+-----------------------------------------------------------
+The JVM, by default, might assume it has exclusive access to a large host.
+In containerized environments with strict memory and CPU limits, this can lead to OutOfMemoryError (not Java Heap, but native memory)
+or inefficient resource utilization.
+Since Java 11, the JVM is largely container-aware, but explicit tuning is still a best practice.
+
+Benefit: Prevents OutOfMemoryError due to container memory limits,
+optimizes garbage collection cycles, and ensures the JVM correctly utilizes allocated resources.
+
+Key JVM Options:
+XX:MaxRAMPercentage:
+Sets the maximum heap size as a percentage of the container's total memory.
+This is highly recommended over fixed -Xmx values as it adapts to the container's memory limits.
+Common values are 70.0 to 80.0 to leave room for native memory usage (off-heap, JIT compilation, GC buffers).
+
+XX:InitialRAMPercentage:
+Sets the initial heap size as a percentage.
+Often set to the same as MaxRAMPercentage in containers to prevent heap resizing overhead.
+
+UseContainerSupport: This flag is enabled by default from JDK 11 onwards, so you generally don't need to specify it explicitly,
+but it's good to be aware that the JVM intelligently reads cgroup limits.
+
+
+
+Direct Logs to Standard Output/Error: Centralized Observability
+In containerized environments, logs should be written to stdout and stderr instead of files.
+This allows the Docker daemon to capture logs and forward them to a centralized logging solution (e.g., ELK stack, Splunk, cloud logging services).
+
+Goal :  lean, secure, and performant images
+leveraging smart build tools like Jib or Buildpacks
+prioritizing security with non-root users
+optimizing JVM settings
+implementing robust health checks
+streamlining logging

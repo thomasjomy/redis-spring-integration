@@ -1,0 +1,103 @@
+Connection factory
+Lettuce vs Jedis
+
+@Cachable
+When you annotate a method with @Cachable spring creates a proxy around that method.
+This proxy intercepts any call to that method and checks if there’s already a cached value before it runs the actual method body.
+If Redis doesn't have it, the method runs, and once the result comes back, Spring stores it in Redis with a generated cache key.
+The main class that handles this behind the scenes is CacheInterceptor.
+When the method is called, this interceptor pulls the right Cache object from the CacheManager. In our case, that’s a RedisCacheManager that talks to Redis.
+
+When you store data using @Cacheable, Spring serializes the method result and writes it to Redis using the cache key.
+By default, it uses Java's native serialization, which stores the object as a byte stream.
+But you can change that to use JSON, which is easier to inspect and more portable.
+
+Defining custom serialization (RedisCacheConfiguration)
+-------------------------------------------------------
+
+@Bean
+public RedisCacheConfiguration cacheConfiguration() {
+    return RedisCacheConfiguration.defaultCacheConfig()
+        .serializeValuesWith(
+            RedisSerializationContext.SerializationPair
+                .fromSerializer(new GenericJackson2JsonRedisSerializer()));
+}
+
+RedisConnectionFactory
+----------------------
+The connection factory handles the low-level work of talking to the Redis server.
+
+
+How Cache Keys Are Created and Stored
+--------------------------------------
+Cache keys are a big part of how this system works.
+If you don’t specify anything, Spring generates a key by combining the method name and arguments.
+Spring’s default SimpleKeyGenerator uses the argument itself if there's only one, or wraps all arguments in a SimpleKey.
+
+@Cacheable(value = "products", key = "#id")
+
+
+If you need full control, Spring also lets you define a custom KeyGenerator bean.
+That bean takes the target method and arguments and returns a string to be used as the Redis key.
+
+Evicting Cache Entries with @CacheEvict
+---------------------------------------
+If the original data changes, that cache can become stale. That’s where @CacheEvict comes in.
+By default, the cache entry is removed after the method finishes.
+
+You use it to remove specific entries from Redis when a method changes the underlying data
+
+@CacheEvict(value = "products", key = "#id")
+public void removeProduct(String id) {
+    repository.deleteById(id);
+}
+
+Clears cache before method invocation
+@CacheEvict(value = "products", key = "#id", beforeInvocation = true)
+
+Spring gives you a good amount of flexibility in when and how data gets removed from the cache. You can also evict entire caches at once by omitting the key:
+@CacheEvict(value = "products", allEntries = true)
+
+
+Using Redis as a Lightweight NoSQL Store with RedisTemplate
+-----------------------------------------------------------
+RedisTemplate gives you direct access to Redis
+Redis can also store structured data in a way that behaves more like a lightweight NoSQL database.
+You can make use of data structures like hashes, sets, and lists using RedisTemplate.
+
+Creating and Configuring a RedisTemplate
+----------------------------------------
+By default, Spring Boot auto-configures a generic RedisTemplate<Object, Object>.
+That works, but it's not very readable and can make serialization tricky.
+Most projects will benefit from defining a custom RedisTemplate that specifies the type of keys and values you're using.
+Once you’ve got a properly configured RedisTemplate, you can use it to interact with Redis directly.
+
+@Bean
+public RedisTemplate<String, Product> productRedisTemplate(RedisConnectionFactory factory) {
+    RedisTemplate<String, Product> template = new RedisTemplate<>();
+    template.setConnectionFactory(factory);
+    template.setKeySerializer(new StringRedisSerializer());
+    template.setValueSerializer(new Jackson2JsonRedisSerializer<>(Product.class));
+    return template;
+}
+
+
+Using Redis Hashes for Grouped Data
+-----------------------------------
+Redis supports more than just basic key-value storage.
+One useful structure is the hash, which is like a map stored under a single key.
+If you want to store multiple product records under one Redis key, you can use a hash structure.
+
+Setting Expiration and Time-to-Live
+-----------------------------------
+Anything stored with RedisTemplate sticks around until you delete it by default.
+That’s fine for long-lived data, but sometimes you want Redis to automatically remove values after a certain period. You can do that by passing a Duration when setting a value
+
+productRedisTemplate.opsForValue().set(product.getId(), product, Duration.ofMinutes(30));
+It’s useful for temporary records like short-term user preferences, session data, or cached metadata you don’t want to manage manually.
+
+
+
+
+
+
