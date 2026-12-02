@@ -1,0 +1,50 @@
+# Stage 1: resolve and download dependencies
+FROM maven:3.9-eclipse-temurin-26 AS dependency
+
+WORKDIR /build
+
+COPY --chmod=0755 mvnw mvnw
+COPY .mvn/ .mvn/
+
+RUN --mount=type=bind,source=pom.xml,target=pom.xml
+    --mount=type=cache,target=/root/.m2 ./mvnw dependency:go-offline -DskipTests
+
+# Stage 2: build the application
+FROM dependency as package
+
+WORKDIR /build
+
+COPY ./src src/
+
+RUN --mount=type=bind,source=pom.xml,target=pom.xml
+    --mount=type=cache,target=/root/.m2
+    ./mvnw package -DskipTests &&
+    mv target/$(./mvnw help:evaluate -Dexpression=project.artifactId -q -DforceStdout)-$(./mvnw help:evaluate -Dexpression=project.version -q -DforceStdout).jar target/app.jar
+
+
+# Stage 3: extract Spring Boot layers
+FROM package as extract
+
+WORKDIR /build
+
+RUN java -Djarmode=layertools -jar target/app.jar extract --destination target/extracted
+
+# Stage 4: minimal runtime image
+FROM eclipse-temurin:26-jre
+
+WORKDIR /app
+
+ARG UID=10001
+
+RUN groupadd -r spring && useradd -r -g appuser appuser
+
+COPY --from=extract  --chown=appuser:appuser /build/target/extracted/dependencies/ ./
+COPY --from=extract  --chown=appuser:appuser /build/target/extracted/spring-boot-loader/ ./
+COPY --from=extract  --chown=appuser:appuser /build/target/extracted/snapshot-dependencies/ ./
+COPY --from=extract  --chown=appuser:appuser /build/target/extracted/application/ ./
+
+USER appuser
+
+EXPOSE 8080
+
+ENTRYPOINT ["java", "-XX:+UseCompactObjectHeaders", "-XX:MaxRAMPercentage=75.0", "-jar", "org.springframework.boot.loader.launch.JarLauncher"]

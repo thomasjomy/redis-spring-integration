@@ -96,7 +96,16 @@ That’s fine for long-lived data, but sometimes you want Redis to automatically
 productRedisTemplate.opsForValue().set(product.getId(), product, Duration.ofMinutes(30));
 It’s useful for temporary records like short-term user preferences, session data, or cached metadata you don’t want to manage manually.
 
+Deployment
+----------
+Docker Init, the interactive wizard introduced in Docker Desktop 4.27.
+Docker Init automatically generates a multi-stage Dockerfile, compose.yaml, .dockerignore, and README.
 
+four-stage Dockerfile
+dependency resolution
+compilation
+Spring Boot layer extraction
+Minimal runtime image with a non-root user
 
 
 
